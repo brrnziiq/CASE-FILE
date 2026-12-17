@@ -1,12 +1,16 @@
+
 import { NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 import { getCurrentPlayer } from "../../../lib/playerSession";
 import { QUIPLASH_QUESTIONS } from "../../../lib/quiplashQuestions";
+import WHO_DID_IT_QUESTIONS from "../../../../data/context-lost-questions.json";
+import WHO_DID_IT_SITUATIONS from "../../../../data/context-lost-situations.json";
 
 const QUIPLASH_TOTAL_ROUNDS = 6;
 const FIBBAGE_TOTAL_ROUNDS = 12;
 const AVITO_TOTAL_ROUNDS = 12;
+const WHO_DID_IT_TOTAL_ROUNDS = 3;
 const AVITO_PHOTO_COUNT = 44;
 const MIN_PLAYERS = 4;
 const AVITO_BUCKET = "avito-photos";
@@ -61,7 +65,8 @@ export async function POST() {
       room.status !== "preparing" ||
       (selectedGame !== "quiplash" &&
         selectedGame !== "fibbage" &&
-        selectedGame !== "avito")
+        selectedGame !== "avito" &&
+        selectedGame !== "who_did_it")
     ) {
       return NextResponse.json(
         { error: "Комната не готова к запуску выбранной игры." },
@@ -74,7 +79,9 @@ export async function POST() {
         ? QUIPLASH_TOTAL_ROUNDS
         : selectedGame === "fibbage"
           ? FIBBAGE_TOTAL_ROUNDS
-          : AVITO_TOTAL_ROUNDS;
+          : selectedGame === "avito"
+            ? AVITO_TOTAL_ROUNDS
+            : WHO_DID_IT_TOTAL_ROUNDS;
 
     const { data: activeSession, error: activeError } =
       await supabaseAdmin
@@ -185,7 +192,6 @@ export async function POST() {
       );
     }
 
-    // Проверяем, что все 44 фотографии действительно лежат в Storage.
     let selectedAvitoImages: string[] = [];
 
     if (selectedGame === "avito") {
@@ -206,10 +212,12 @@ export async function POST() {
       const availableNames = new Set(
         (storedFiles ?? []).map((file) => file.name)
       );
+
       const expectedNames = Array.from(
         { length: AVITO_PHOTO_COUNT },
         (_, index) => `avito_${String(index + 1).padStart(2, "0")}.jpg`
       );
+
       const missingNames = expectedNames.filter(
         (name) => !availableNames.has(name)
       );
@@ -223,7 +231,26 @@ export async function POST() {
         );
       }
 
-      selectedAvitoImages = shuffle(expectedNames).slice(0, AVITO_TOTAL_ROUNDS);
+      selectedAvitoImages = shuffle(expectedNames).slice(
+        0,
+        AVITO_TOTAL_ROUNDS
+      );
+    }
+
+    if (
+      selectedGame === "who_did_it" &&
+      (
+        WHO_DID_IT_QUESTIONS.length < 12 ||
+        WHO_DID_IT_SITUATIONS.length < participants.length * 3
+      )
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Недостаточно вопросов или ситуаций для игры «Кто это сделал?».",
+        },
+        { status: 400 }
+      );
     }
 
     const { data: gameSession, error: sessionError } =
@@ -259,18 +286,25 @@ export async function POST() {
 
     if (selectedGame === "quiplash") {
       pairsPerRound = Math.floor(participants.length / 2);
+
       const questionsNeeded = pairsPerRound * totalRounds;
+
       const selectedQuestions = shuffle(QUIPLASH_QUESTIONS).slice(
         0,
         questionsNeeded
       );
+
       const roundRows = [];
       let questionIndex = 0;
 
       for (let roundNumber = 1; roundNumber <= totalRounds; roundNumber++) {
         const shuffledPlayers = shuffle(participants);
+
         const shuffledPairOrder = shuffle(
-          Array.from({ length: pairsPerRound }, (_, index) => index + 1)
+          Array.from(
+            { length: pairsPerRound },
+            (_, index) => index + 1
+          )
         );
 
         for (let pairIndex = 0; pairIndex < pairsPerRound; pairIndex++) {
@@ -288,6 +322,7 @@ export async function POST() {
             player_b_id: playerB.id,
             status: "answering",
           });
+
           questionIndex++;
         }
       }
@@ -329,9 +364,11 @@ export async function POST() {
         const question = selectedFibbageQuestions.find(
           (item) => item.id === round.question_id
         );
+
         if (!question) {
           throw new Error("Не удалось сопоставить вопрос и ответ Fibbage.");
         }
+
         return {
           round_id: round.id,
           player_id: null,
@@ -352,13 +389,59 @@ export async function POST() {
       roundsCreated = createdRounds.length;
     }
 
+    if (selectedGame === "who_did_it") {
+      const allQuestions = shuffle([...WHO_DID_IT_QUESTIONS]);
+
+      const assignments: {
+        game_session_id: string;
+        batch_number: number;
+        player_id: string;
+        question: string;
+        display_order: number;
+      }[] = [];
+
+      for (let batch = 1; batch <= WHO_DID_IT_TOTAL_ROUNDS; batch++) {
+        const batchQuestions = allQuestions.slice(
+          (batch - 1) * 4,
+          batch * 4
+        );
+
+        const shuffledPlayers = shuffle(participants);
+
+        shuffledPlayers.forEach((participant, index) => {
+          assignments.push({
+            game_session_id: gameSession.id,
+            batch_number: batch,
+            player_id: participant.id,
+            question: batchQuestions[randomInt(batchQuestions.length)],
+            display_order: index + 1,
+          });
+        });
+      }
+
+      const { error: assignmentError } = await supabaseAdmin
+        .from("who_did_it_entries")
+        .insert(assignments);
+
+      if (assignmentError) {
+        console.error("Who did it assignments error:", assignmentError);
+        throw new Error(
+          "Не удалось подготовить задания игры «Кто это сделал?». "
+        );
+      }
+
+      roundsCreated = assignments.length;
+    }
+
     if (selectedGame === "avito") {
-      const avitoRoundRows = selectedAvitoImages.map((imageName, index) => ({
-        game_session_id: gameSession.id,
-        round_number: index + 1,
-        image_path: imageName,
-        status: "collecting_answers",
-      }));
+      const avitoRoundRows = selectedAvitoImages.map(
+        (imageName, index) => ({
+          game_session_id: gameSession.id,
+          round_number: index + 1,
+          image_path: imageName,
+          status: "collecting_answers",
+        })
+      );
 
       const { error: avitoRoundsError } = await supabaseAdmin
         .from("avito_rounds")
@@ -401,7 +484,9 @@ export async function POST() {
           ? `Quiplash запущен. Создано ${roundsCreated} парных заданий.`
           : selectedGame === "fibbage"
             ? `Fibbage запущен. Создано ${roundsCreated} раундов.`
-            : `Авито запущено. Создано ${roundsCreated} раундов с фотографиями.`,
+            : selectedGame === "avito"
+              ? `Авито запущено. Создано ${roundsCreated} раундов с фотографиями.`
+              : `«Кто это сделал?» запущена. Подготовлено ${roundsCreated} заданий.`,
     });
   } catch (error) {
     console.error("Game start API error:", error);

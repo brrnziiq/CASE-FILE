@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import QuiplashPlayer from "./components/QuiplashPlayer";
 import FibbagePlayer from "./components/FibbagePlayer";
 import AvitoPlayer from "./components/AvitoPlayer";
+import WhoDidItPlayer from "./components/WhoDidItPlayer";
 import QuiplashResults from "./components/QuiplashResults";
+import WhoDidItResults from "./components/WhoDidItResults";
 
 type Screen = "home" | "create" | "join" | "lobby";
 
@@ -125,7 +127,7 @@ useEffect(() => {
         setCreatedCode(data.room.room_code);
         setIsHost(data.player.role === "host");
         setIsReady(data.player.is_ready);
-        setRoomStatus(data.room.status);
+        if (data.room?.status) setRoomStatus(data.room.status);
         setHostPlays(data.player.is_playing);
         setScreen("lobby");
       } catch (error) {
@@ -158,7 +160,7 @@ useEffect(() => {
         if (!response.ok || !active) return;
 
         setPlayers(data.players ?? []);
-        setRoomStatus(data.room.status);
+        if (data.room?.status) setRoomStatus(data.room.status);
         setSelectedGame(data.room.selected_game ?? null);
 
         const currentPlayer = (data.players ?? []).find(
@@ -288,7 +290,12 @@ async function transitionToGameSelect() {
       throw new Error(data.error || "Не удалось перейти к выбору игры.");
     }
 
+    if (!data.room?.status) {
+      throw new Error("Сервер подтвердил переход, но не вернул новый статус комнаты. Обнови страницу и проверь состояние комнаты.");
+    }
+
     setRoomStatus(data.room.status);
+    setSelectedGame(data.room.selected_game ?? null);
     setMessage("");
   } catch (error) {
     setMessage(
@@ -354,7 +361,7 @@ async function transitionToPreparing() {
       throw new Error(data.error || "Не удалось перейти к подготовке.");
     }
 
-    setRoomStatus(data.room.status);
+    if (data.room?.status) setRoomStatus(data.room.status);
     setSelectedGame(data.room.selected_game);
     setMessage("");
   } catch (error) {
@@ -385,7 +392,7 @@ async function transitionToPreparing() {
         throw new Error(data.error || "Не удалось запустить игру.");
       }
 
-      setRoomStatus(data.room.status);
+      if (data.room?.status) setRoomStatus(data.room.status);
       setMessage("");
     } catch (error) {
       setMessage(
@@ -1161,12 +1168,34 @@ async function transitionToPreparing() {
             </div>
           )}
 
+          {/* WHO DID IT: игра открывается на телефоне участника */}
+          {roomStatus === "in_progress" && selectedGame === "who_did_it" && (
+            <div className="space-y-6">
+              <div className="border-b border-white/10 pb-5">
+                <p className="text-[10px] tracking-[0.25em] text-[#B7474C]">
+                  CASE FILE / PLAYER SCREEN
+                </p>
+                <h1 className="mt-3 text-2xl font-black">
+                  КТО ЭТО СДЕЛАЛ?
+                </h1>
+                <p className="mt-2 text-sm leading-6 text-white/45">
+                  Отправляй свой ответ и голосуй за самые смешные сочетания.
+                  Большой экран показывает ход игры всем участникам.
+                </p>
+              </div>
+
+              <WhoDidItPlayer />
+            </div>
+          )}
+
           {/* RESULTS: итоги игры и возврат в выбор следующей игры */}
           {roomStatus === "results" &&
-            (selectedGame === "quiplash" || selectedGame === "fibbage" || selectedGame === "avito") && (
+            (selectedGame === "quiplash" || selectedGame === "fibbage" || selectedGame === "avito" || selectedGame === "who_did_it") && (
               <div className="space-y-7">
                 {selectedGame === "quiplash" ? (
                   <QuiplashResults code={createdCode} />
+                ) : selectedGame === "who_did_it" ? (
+                  <WhoDidItResults code={createdCode} />
                 ) : (
                   <div className="mx-auto w-full max-w-5xl border border-[#A43B40]/40 bg-[#111111] p-8 text-center">
                     <p className="text-[10px] tracking-[0.3em] text-[#B7474C]">
@@ -1215,7 +1244,8 @@ async function transitionToPreparing() {
             !(roomStatus === "in_progress" && selectedGame === "quiplash") &&
             !(roomStatus === "in_progress" && selectedGame === "fibbage") &&
             !(roomStatus === "in_progress" && selectedGame === "avito") &&
-            !(roomStatus === "results" && (selectedGame === "quiplash" || selectedGame === "fibbage" || selectedGame === "avito")) && (
+            !(roomStatus === "in_progress" && selectedGame === "who_did_it") &&
+            !(roomStatus === "results" && (selectedGame === "quiplash" || selectedGame === "fibbage" || selectedGame === "avito" || selectedGame === "who_did_it")) && (
               <div className={panel}>
                 <p className="text-[10px] tracking-[0.25em] text-[#B7474C]">
                   CASE FILE / ROOM STATUS

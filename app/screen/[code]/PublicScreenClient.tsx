@@ -4,6 +4,110 @@
 import { useEffect, useState } from "react";
 import QuiplashResults from "../../components/QuiplashResults";
 
+
+type WhoDidItResult = {
+  player_id: string;
+  nickname: string;
+  coins: number;
+  awarded_now: number;
+};
+
+function WhoDidItResults({ code }: { code: string }) {
+  const [results, setResults] = useState<WhoDidItResult[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [isHost, setIsHost] = useState(false);
+  const [returning, setReturning] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const [resultsResponse, sessionResponse] = await Promise.all([
+          fetch(`/api/games/who_did_it/results?code=${encodeURIComponent(code)}`, { cache: "no-store" }),
+          fetch("/api/session", { cache: "no-store" }),
+        ]);
+        const resultsData = await resultsResponse.json();
+        const sessionData = sessionResponse.ok ? await sessionResponse.json() : null;
+        if (!resultsResponse.ok) throw new Error(resultsData.error || "Не удалось загрузить результаты.");
+        if (active) {
+          setResults(resultsData.results ?? []);
+          setIsHost(sessionData?.authenticated === true && sessionData?.player?.role === "host");
+          setError("");
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Ошибка загрузки результатов.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [code]);
+
+  async function returnToLobby() {
+    if (returning) return;
+    setReturning(true);
+    setError("");
+    try {
+      const response = await fetch("/api/rooms/transition", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось вернуться в лобби.");
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка возврата в лобби.");
+      setReturning(false);
+    }
+  }
+
+  const winner = results[0];
+  return (
+    <section className="w-full max-w-5xl">
+      <div className="text-center">
+        <p className="text-xs tracking-[0.3em] text-[#B7474C]">CASE FILE / FINAL REPORT</p>
+        <h1 className="mt-7 text-5xl font-black md:text-7xl">ДЕЛО ЗАКРЫТО.</h1>
+        <p className="mt-5 text-sm tracking-widest text-white/40">ИТОГИ ТРЁХ ПАРТИЙ</p>
+      </div>
+      {loading ? (
+        <p className="mt-10 text-center text-sm text-white/45">ПОДСЧИТЫВАЕМ РЕЗУЛЬТАТЫ...</p>
+      ) : error && results.length === 0 ? (
+        <p className="mt-10 border border-white/10 bg-[#111] p-6 text-center text-sm text-[#D77878]">{error}</p>
+      ) : (
+        <>
+          {winner && (
+            <div className="mt-10 border border-[#A43B40]/50 bg-[#A43B40]/10 p-8 text-center">
+              <p className="text-[10px] tracking-[0.3em] text-[#D77878]">ПОБЕДИТЕЛЬ</p>
+              <h2 className="mt-4 text-4xl font-black md:text-5xl">{winner.nickname}</h2>
+              <p className="mt-3 text-xl font-bold text-[#D77878]">{winner.awarded_now} ОЧКОВ</p>
+            </div>
+          )}
+          <div className="mt-8 border border-white/10 bg-[#111]">
+            <div className="grid grid-cols-[55px_1fr_auto] border-b border-white/10 px-5 py-4 text-[9px] tracking-[0.2em] text-white/35 md:px-8">
+              <span>МЕСТО</span><span>ИГРОК</span><span className="text-right">ОЧКИ</span>
+            </div>
+            {results.map((player, index) => (
+              <div key={player.player_id} className="grid grid-cols-[55px_1fr_auto] items-center border-b border-white/5 px-5 py-5 last:border-0 md:px-8">
+                <span className={`text-xl font-black ${index === 0 ? "text-[#D77878]" : "text-white/35"}`}>{String(index + 1).padStart(2, "0")}</span>
+                <div><p className="font-bold">{player.nickname}</p><p className="mt-1 text-[9px] tracking-widest text-green-400">+{player.awarded_now} ЗА ЭТУ ИГРУ</p></div>
+                <div className="text-right"><p className="text-lg font-black tabular-nums">{player.awarded_now}</p><p className="mt-1 text-[9px] text-white/35">{player.coins} МОНЕТ ВСЕГО</p></div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {error && results.length > 0 && <p className="mt-4 text-center text-sm text-[#D77878]">{error}</p>}
+      {isHost && (
+        <div className="mt-10 text-center">
+          <button onClick={returnToLobby} disabled={returning} className="border border-[#A43B40] bg-[#A43B40] px-8 py-4 text-xs font-black tracking-[0.2em] text-white transition hover:bg-[#8E3035] disabled:opacity-50">
+            {returning ? "ВОЗВРАЩАЕМСЯ..." : "ВЕРНУТЬСЯ В ЛОББИ"}
+          </button>
+        </div>
+      )}
+      <p className="mt-8 text-center text-[9px] tracking-[0.25em] text-white/25">CASE FILE © 2026 — END OF REPORT</p>
+    </section>
+  );
+}
+
 type FibbageResult = {
   player_id: string;
   nickname: string;
@@ -292,6 +396,8 @@ type GameAnswer = {
   isCorrect?: boolean;
   votesCount?: number;
   votes?: number;
+  situation?: string | null;
+  isOwn?: boolean;
 };
 
 type GameState = {
@@ -306,6 +412,10 @@ type GameState = {
     duration: number;
     remaining: number;
     expired: boolean;
+  };
+  votingTimer?: {
+    duration: number;
+    remaining: number;
   };
   question?: string;
   answers?: GameAnswer[];
@@ -343,9 +453,9 @@ const games: {
     number: "02",
     name: "КТО ЭТО СДЕЛАЛ?",
     description:
-      "Читайте анонимные истории и угадывайте, кто из друзей их написал.",
+      "Смешивайте анонимные ответы с неожиданными ситуациями и выбирайте самые смешные сочетания.",
     rules:
-      "Участники отправляют истории анонимно. Остальные читают их и пытаются угадать автора.",
+      "Каждый игрок отвечает на случайный вопрос. Затем ответы анонимно соединяются с контекстами. Все голосуют за самое смешное сочетание, после чего раскрываются авторы.",
     minPlayers: 4,
   },
   {
@@ -474,6 +584,16 @@ export default function PublicScreenClient({
           if (active && stateResponse.ok) {
             setGameState(stateData);
           }
+        } else if (
+          ["in_progress", "results", "finished"].includes(lobby.room.status) &&
+          lobby.room.selected_game === "who_did_it"
+        ) {
+          const stateResponse = await fetch(
+            `/api/games/who_did_it/state/${encodeURIComponent(code)}`,
+            { cache: "no-store" }
+          );
+          const stateData = await stateResponse.json();
+          if (active && stateResponse.ok) setGameState(stateData);
         } else if (active) {
           setGameState(null);
         }
@@ -571,6 +691,96 @@ export default function PublicScreenClient({
     !!selectedGame &&
     playingPlayers.length >= selectedGame.minPlayers &&
     readyPlayers.length === playingPlayers.length;
+
+  // ИГРОВОЙ ЭКРАН «КТО ЭТО СДЕЛАЛ?»
+  if (
+    ["in_progress", "results", "finished"].includes(room.status) &&
+    room.selected_game === "who_did_it"
+  ) {
+    const state = gameState;
+    const phase = state?.phase;
+    const answers = state?.answers ?? [];
+    const timer = phase === "voting" ? state?.votingTimer : state?.answerTimer;
+    const timerPercent = timer?.duration
+      ? Math.max(0, Math.min(100, (timer.remaining / timer.duration) * 100))
+      : 0;
+
+    return (
+      <main className="flex min-h-screen flex-col bg-black px-6 py-8 text-white md:px-12 md:py-10">
+        <header className="flex items-center justify-between border-b border-white/10 pb-6">
+          <div>
+            <div className="text-xl font-black tracking-[0.2em]">CASE FILE<span className="text-[#B7474C]">.</span></div>
+            <p className="mt-2 text-[9px] tracking-[0.25em] text-white/35">КТО ЭТО СДЕЛАЛ? / PUBLIC SCREEN</p>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] tracking-widest text-green-400">LIVE GAME</p>
+            <p className="mt-2 text-xs text-white/40">ROOM {code}</p>
+          </div>
+        </header>
+
+        <div className="flex flex-1 flex-col items-center justify-center py-10">
+          {!state && <p className="text-sm tracking-widest text-white/40">СИНХРОНИЗИРУЕМ ИГРУ...</p>}
+
+          {phase === "collecting_answers" && (
+            <section className="w-full max-w-4xl text-center">
+              <p className="text-xs tracking-[0.3em] text-[#B7474C]">BATCH {state?.currentRound ?? 1} / 3</p>
+              <h1 className="mt-8 text-5xl font-black md:text-7xl">ПРИДУМЫВАЕМ.</h1>
+              <p className="mt-5 text-sm text-white/50">Каждый отвечает на свой вопрос. Ответы скоро появятся в неожиданных контекстах.</p>
+              <div className="mt-12 border border-white/10 bg-[#111111] p-8">
+                <p className="text-5xl font-black tabular-nums">{state?.submittedAnswers ?? 0}<span className="text-white/30">/{state?.requiredAnswers ?? players.filter(p => p.is_playing).length}</span></p>
+                <p className="mt-3 text-[10px] tracking-[0.2em] text-white/40">ОТВЕТОВ ПОЛУЧЕНО</p>
+                <div className="mx-auto mt-7 h-2 max-w-xl overflow-hidden bg-white/10"><div className="h-full bg-[#A43B40] transition-all" style={{width: `${state?.requiredAnswers ? Math.min(100, ((state.submittedAnswers ?? 0) / state.requiredAnswers) * 100) : 0}%`}} /></div>
+                {timer && <div className="mx-auto mt-8 max-w-xl text-left"><div className="mb-3 flex justify-between text-[10px] tracking-widest text-white/45"><span>ВРЕМЯ НА ОТВЕТЫ</span><span>{Math.ceil(timer.remaining / 1000)} СЕК</span></div><div className="h-1.5 bg-white/10"><div className="h-full bg-[#A43B40]" style={{width: `${timerPercent}%`}} /></div></div>}
+              </div>
+            </section>
+          )}
+
+          {phase === "voting" && (
+            <section className="w-full max-w-6xl text-center">
+              <p className="text-xs tracking-[0.3em] text-[#B7474C]">BATCH {state?.currentRound ?? 1} / 3 · VOTING</p>
+              <h1 className="mt-8 text-5xl font-black md:text-7xl">ЧТО СМЕШНЕЕ?</h1>
+              <p className="mt-4 text-sm text-white/50">Выбирайте лучшее сочетание на своих телефонах. Авторы скрыты.</p>
+              {timer && <div className="mx-auto mt-8 max-w-md"><p className="mb-2 text-2xl font-black tabular-nums">{Math.ceil(timer.remaining / 1000)} СЕК</p><div className="h-2 bg-white/10"><div className="h-full bg-[#A43B40] transition-all" style={{width: `${timerPercent}%`}} /></div></div>}
+              <div className="mt-10 grid gap-4 text-left md:grid-cols-2">
+                {answers.map((answer, index) => (
+                  <article key={answer.id} className="border border-white/10 bg-[#111111] p-6 md:p-7">
+                    <p className="text-[10px] tracking-[0.2em] text-[#D77878]">СОЧЕТАНИЕ {String(index + 1).padStart(2, "0")}</p>
+                    <p className="mt-4 text-xs font-bold uppercase tracking-widest text-white/40">{answer.situation ?? "СИТУАЦИЯ"}</p>
+                    <p className="mt-4 whitespace-pre-wrap text-xl font-bold leading-relaxed md:text-2xl">«{answer.text}»</p>
+                  </article>
+                ))}
+              </div>
+              <p className="mt-8 text-sm text-white/45">ПРОГОЛОСОВАЛИ: {state?.votesReceived ?? 0} / {state?.votesRequired ?? players.filter(p => p.is_playing).length}</p>
+            </section>
+          )}
+
+          {phase === "reveal" && (
+            <section className="w-full max-w-6xl text-center">
+              <p className="text-xs tracking-[0.3em] text-[#B7474C]">BATCH {state?.currentRound ?? 1} / 3 · REVEAL</p>
+              <h1 className="mt-8 text-5xl font-black md:text-7xl">А ВОТ И АВТОРЫ.</h1>
+              <div className="mt-10 grid gap-4 text-left md:grid-cols-2">
+                {answers.map((answer, index) => (
+                  <article key={answer.id} className="border border-[#A43B40]/40 bg-[#111111] p-6 md:p-7">
+                    <p className="text-[10px] tracking-[0.2em] text-[#D77878]">СОЧЕТАНИЕ {String(index + 1).padStart(2, "0")}</p>
+                    <p className="mt-4 text-xs font-bold uppercase tracking-widest text-white/40">{answer.situation}</p>
+                    <p className="mt-4 whitespace-pre-wrap text-xl font-bold leading-relaxed">«{answer.text}»</p>
+                    <div className="mt-6 border-t border-white/10 pt-4"><p className="text-[9px] tracking-widest text-white/40">АВТОР</p><p className="mt-2 text-xl font-black">{answer.author ?? "Игрок"}</p></div>
+                    <p className="mt-4 text-sm font-bold text-[#D77878]">{answer.votes ?? answer.voters?.length ?? 0} ГОЛОСОВ</p>
+                    {!!answer.voters?.length && <div className="mt-3 flex flex-wrap gap-2">{answer.voters.map((voter, i) => <span key={`${answer.id}-${i}`} className="border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/60">{voter}</span>)}</div>}
+                  </article>
+                ))}
+              </div>
+              <p className="mt-8 text-xs tracking-widest text-white/35">СЛЕДУЮЩАЯ ПАРТИЯ НАЧНЁТСЯ АВТОМАТИЧЕСКИ</p>
+            </section>
+          )}
+
+          {phase === "finished" && <WhoDidItResults code={code} />}
+          {phase === "waiting" && <p className="text-sm text-white/40">ОЖИДАЕМ НАЧАЛА ИГРЫ...</p>}
+        </div>
+        <footer className="border-t border-white/10 pt-5 text-[9px] tracking-[0.2em] text-white/25">CASE FILE © 2026 — CONFIDENTIAL</footer>
+      </main>
+    );
+  }
 
   // ИГРОВОЙ ЭКРАН QUIPLASH
   if (

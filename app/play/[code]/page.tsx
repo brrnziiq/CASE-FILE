@@ -1,7 +1,15 @@
 
-import QuiplashPlayer from "../../components/QuiplashPlayer";
+import GamePlayerRouter from "../../components/GamePlayerRouter";
 
-export default function PlayPage() {
+type PlayPageProps = {
+  params: Promise<{
+    code: string;
+  }>;
+};
+
+export default async function PlayPage({ params }: PlayPageProps) {
+  const { code } = await params;
+
   return (
     <main className="min-h-screen bg-black px-4 py-8 text-white">
       <div className="mx-auto w-full max-w-xl">
@@ -14,7 +22,7 @@ export default function PlayPage() {
           </p>
         </header>
 
-        <QuiplashPlayer />
+        <GamePlayerRouter code={code} />
       </div>
     </main>
   );
