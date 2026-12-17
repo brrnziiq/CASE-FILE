@@ -1,4 +1,3 @@
-
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
 import { getCurrentPlayer } from "../../../../lib/playerSession";
@@ -24,16 +23,24 @@ export async function GET() {
       );
     }
 
+    // Ищем активную сессию только в комнате текущего игрока.
+    // Это не позволяет старым/параллельным тестовым комнатам
+    // мешать загрузке голосования.
     const { data: session, error: sessionError } = await supabaseAdmin
       .from("game_sessions")
       .select("id, current_round, total_rounds, phase, status")
+      .eq("room_id", player.room_id)
       .eq("game_type", "avito")
       .eq("status", "in_progress")
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (sessionError || !session) {
+      console.error("Avito voting session lookup error:", sessionError);
+
       return NextResponse.json(
-        { error: "Активная игра не найдена" },
+        { error: "Активная игра Авито в вашей комнате не найдена" },
         { status: 404 }
       );
     }

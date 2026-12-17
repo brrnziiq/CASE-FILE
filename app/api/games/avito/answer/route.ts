@@ -1,4 +1,3 @@
-
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
 import { getCurrentPlayer } from "../../../../lib/playerSession";
@@ -53,16 +52,24 @@ export async function POST(request: Request) {
       );
     }
 
+    // Ищем активную сессию только в комнате текущего игрока.
+    // limit(1) защищает от ошибки maybeSingle, если в комнате
+    // осталась более чем одна незакрытая сессия этого типа.
     const { data: session, error: sessionError } = await supabaseAdmin
       .from("game_sessions")
       .select("id, current_round, phase, status")
+      .eq("room_id", player.room_id)
       .eq("game_type", "avito")
       .eq("status", "in_progress")
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (sessionError || !session) {
+      console.error("Avito active session lookup error:", sessionError);
+
       return NextResponse.json(
-        { error: "Активная игра не найдена" },
+        { error: "Активная игра Авито в вашей комнате не найдена" },
         { status: 404 }
       );
     }

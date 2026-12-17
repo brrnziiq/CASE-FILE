@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -42,6 +41,11 @@ export default function WhoDidItPlayer() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  // Локальный выбор нужен для мгновенной подсветки:
+  // серверный ответ voting не всегда возвращает selectedEntryId.
+  const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [selectedRound, setSelectedRound] = useState<number | null>(null);
+
   const load = useCallback(async () => {
     try {
       const [a, b] = await Promise.all([
@@ -63,6 +67,24 @@ export default function WhoDidItPlayer() {
 
     return () => window.clearInterval(timer);
   }, [load]);
+
+  const roundNumber = voting?.currentRound ?? current?.currentRound ?? null;
+  const phase = voting?.phase ?? current?.phase;
+
+  useEffect(() => {
+    if (roundNumber === null) return;
+
+    if (selectedRound !== roundNumber) {
+      setSelectedRound(roundNumber);
+      setSelectedEntryId(null);
+    }
+  }, [roundNumber, selectedRound]);
+
+  useEffect(() => {
+    if (phase && phase !== "voting") {
+      setSelectedEntryId(null);
+    }
+  }, [phase]);
 
   async function submitAnswer() {
     if (
@@ -106,6 +128,10 @@ export default function WhoDidItPlayer() {
   async function vote(id: string) {
     if (busy || voting?.hasVoted || voting?.revealed) return;
 
+    const previousSelection = selectedEntryId;
+
+    // Подсвечиваем выбранную карточку сразу, не дожидаясь ответа сервера.
+    setSelectedEntryId(id);
     setBusy(true);
     setError("");
 
@@ -123,8 +149,14 @@ export default function WhoDidItPlayer() {
       }
 
       setMessage(data.message);
+      setVoting((previous) =>
+        previous
+          ? { ...previous, hasVoted: true, selectedEntryId: id }
+          : previous
+      );
       await load();
     } catch (e) {
+      setSelectedEntryId(previousSelection);
       setError(
         e instanceof Error ? e.message : "Ошибка голосования."
       );
@@ -152,8 +184,6 @@ export default function WhoDidItPlayer() {
       </section>
     );
   }
-
-  const phase = voting?.phase ?? current?.phase;
 
   return (
     <div className="space-y-5">
@@ -219,40 +249,51 @@ export default function WhoDidItPlayer() {
             </p>
 
             <div className="mt-5 space-y-3">
-              {(voting?.answers ?? []).map((item, i) => (
-                <button
-                  key={item.id}
-                  disabled={item.isOwn || voting?.hasVoted || busy}
-                  onClick={() => vote(item.id)}
-                  className={`w-full border p-4 text-left ${
-                    item.isOwn
-                      ? "border-white/5 opacity-35"
-                      : "border-white/15 bg-black hover:border-[#B7474C]"
-                  } ${
-                    voting?.selectedEntryId === item.id
-                      ? "border-[#B7474C]"
-                      : ""
-                  }`}
-                >
-                  <p className="text-[10px] tracking-widest text-[#D77878]">
-                    СИТУАЦИЯ {String(i + 1).padStart(2, "0")}
-                  </p>
+              {(voting?.answers ?? []).map((item, i) => {
+                const isSelected = selectedEntryId === item.id;
 
-                  <p className="mt-2 text-sm text-white/60">
-                    {item.situation}
-                  </p>
-
-                  <p className="mt-4 text-lg font-semibold">
-                    {item.text}
-                  </p>
-
-                  {item.isOwn && (
-                    <p className="mt-3 text-xs text-white/35">
-                      ТВОЙ ОТВЕТ
+                return (
+                  <button
+                    key={item.id}
+                    disabled={item.isOwn || voting?.hasVoted || busy}
+                    onClick={() => vote(item.id)}
+                    aria-pressed={isSelected}
+                    className={`w-full border p-4 text-left transition-colors ${
+                      item.isOwn
+                        ? "border-white/5 opacity-35"
+                        : "border-white/15 bg-black hover:border-[#B7474C]"
+                    } ${
+                      isSelected
+                        ? "!border-2 !border-[#D77878] bg-[#2A1113] ring-2 ring-[#B7474C]/40"
+                        : ""
+                    }`}
+                  >
+                    <p className="text-[10px] tracking-widest text-[#D77878]">
+                      СИТУАЦИЯ {String(i + 1).padStart(2, "0")}
                     </p>
-                  )}
-                </button>
-              ))}
+
+                    <p className="mt-2 text-sm text-white/60">
+                      {item.situation}
+                    </p>
+
+                    <p className="mt-4 text-lg font-semibold">
+                      {item.text}
+                    </p>
+
+                    {item.isOwn && (
+                      <p className="mt-3 text-xs text-white/35">
+                        ТВОЙ ОТВЕТ
+                      </p>
+                    )}
+
+                    {isSelected && (
+                      <p className="mt-3 text-xs font-bold tracking-widest text-[#F08A8A]">
+                        ✓ ТВОЙ ВЫБОР
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {voting?.hasVoted && (
