@@ -4,7 +4,7 @@ import { supabaseAdmin } from "../../../../../lib/supabaseAdmin";
 
 const ANSWER_DURATION = 120_000;
 const VOTING_DURATION = 120_000;
-const REVEAL_DURATION = 8_000;
+const REVEAL_DURATION = 15_000;
 
 type Ctx = { params: Promise<{ code: string }> };
 type Session = {
