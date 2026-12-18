@@ -560,7 +560,7 @@ async function transitionToPreparing() {
             <div className="mt-16 grid max-w-xl grid-cols-3 gap-5 border-t border-white/10 pt-7">
 
               <div>
-                <div className="text-3xl font-bold">04–12</div>
+                <div className="text-3xl font-bold">04–13</div>
                 <div className="mt-2 text-[9px] tracking-[0.15em] text-white/40">
                   ИГРОКОВ
                 </div>
@@ -625,12 +625,12 @@ async function transitionToPreparing() {
           <div className="mt-7 border-t border-white/10 pt-5">
             <div className="flex justify-between text-xs text-white/50">
               <span>МАКСИМУМ УЧАСТНИКОВ</span>
-              <span className="text-white">12</span>
+              <span className="text-white">13</span>
             </div>
 
             <div className="mt-3 flex justify-between text-xs text-white/50">
               <span>РАУНДОВ QUIPLASH</span>
-              <span className="text-white">15</span>
+              <span className="text-white">6</span>
             </div>
           </div>
 
@@ -807,7 +807,7 @@ async function transitionToPreparing() {
                     УЧАСТНИКИ КОМНАТЫ
                   </p>
                   <span className="text-xs text-white/60">
-                    {playingPlayers.length}/12 ИГРОКОВ
+                    {players.length}/13 ИГРОКОВ
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-white/40">

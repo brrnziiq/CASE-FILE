@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import QuiplashResults from "../../components/QuiplashResults";
+import ReturnToLobbyButton from "../../components/ReturnToLobbyButton";
 
 
 type WhoDidItResult = {
@@ -205,6 +206,7 @@ function FibbageResults({ code }: { code: string }) {
           </div>
         ))}
       </div>
+      <ReturnToLobbyButton />
       <p className="mt-8 text-center text-[9px] tracking-[0.25em] text-white/25">CASE FILE © 2026 — END OF REPORT</p>
     </section>
   );
@@ -351,6 +353,8 @@ function AvitoResults({ code }: { code: string }) {
           ))}
         </div>
       )}
+
+      <ReturnToLobbyButton />
 
       <p className="mt-8 text-center text-[9px] tracking-[0.25em] text-white/25">
         CASE FILE © 2026 — END OF REPORT

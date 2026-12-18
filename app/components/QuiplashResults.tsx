@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ReturnToLobbyButton from "./ReturnToLobbyButton";
 
 type Result = {
   player_id: string;
@@ -153,6 +154,8 @@ export default function QuiplashResults({
           </div>
         ))}
       </div>
+
+      <ReturnToLobbyButton />
 
       <p className="mt-8 text-center text-[9px] tracking-[0.25em] text-white/25">
         CASE FILE © 2026 — END OF REPORT

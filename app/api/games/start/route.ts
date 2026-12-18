@@ -150,7 +150,21 @@ export async function POST() {
     }[] = [];
 
     if (selectedGame === "quiplash") {
-      const pairsPerRound = Math.floor(participants.length / 2);
+      const pairsPerRound = Math.ceil(participants.length / 2);
+      const hostIsPlaying = participants.some(
+        (participant) => participant.id === player.id
+      );
+
+      if (participants.length % 2 === 1 && !hostIsPlaying) {
+        return NextResponse.json(
+          {
+            error:
+              "При нечётном количестве участников ведущая должна играть сама. Включи участие ведущей и запусти Quiplash снова.",
+          },
+          { status: 400 }
+        );
+      }
+
       const questionsNeeded = pairsPerRound * totalRounds;
 
       if (QUIPLASH_QUESTIONS.length < questionsNeeded) {
@@ -285,7 +299,7 @@ export async function POST() {
     let pairsPerRound: number | null = null;
 
     if (selectedGame === "quiplash") {
-      pairsPerRound = Math.floor(participants.length / 2);
+      pairsPerRound = Math.ceil(participants.length / 2);
 
       const questionsNeeded = pairsPerRound * totalRounds;
 
@@ -298,7 +312,53 @@ export async function POST() {
       let questionIndex = 0;
 
       for (let roundNumber = 1; roundNumber <= totalRounds; roundNumber++) {
-        const shuffledPlayers = shuffle(participants);
+        let playerPairs: { id: string }[][];
+
+        if (participants.length % 2 === 1) {
+          // При нечётном количестве ведущая участвует в двух разных парах.
+          // Остальные участники распределяются по одной паре каждый.
+          const hostParticipant = participants.find(
+            (participant) => participant.id === player.id
+          );
+
+          if (!hostParticipant) {
+            throw new Error(
+              "Ведущая должна участвовать в Quiplash при нечётном количестве игроков."
+            );
+          }
+
+          const otherPlayers = shuffle(
+            participants.filter(
+              (participant) => participant.id !== player.id
+            )
+          );
+
+          playerPairs = [
+            [hostParticipant, otherPlayers[0]],
+            [hostParticipant, otherPlayers[1]],
+          ];
+
+          for (let index = 2; index < otherPlayers.length; index += 2) {
+            playerPairs.push([
+              otherPlayers[index],
+              otherPlayers[index + 1],
+            ]);
+          }
+
+          playerPairs = shuffle(playerPairs);
+        } else {
+          const shuffledPlayers = shuffle(participants);
+          playerPairs = [];
+
+          for (let index = 0; index < shuffledPlayers.length; index += 2) {
+            playerPairs.push([
+              shuffledPlayers[index],
+              shuffledPlayers[index + 1],
+            ]);
+          }
+
+          playerPairs = shuffle(playerPairs);
+        }
 
         const shuffledPairOrder = shuffle(
           Array.from(
@@ -307,9 +367,8 @@ export async function POST() {
           )
         );
 
-        for (let pairIndex = 0; pairIndex < pairsPerRound; pairIndex++) {
-          const playerA = shuffledPlayers[pairIndex * 2];
-          const playerB = shuffledPlayers[pairIndex * 2 + 1];
+        for (let pairIndex = 0; pairIndex < playerPairs.length; pairIndex++) {
+          const [playerA, playerB] = playerPairs[pairIndex];
           const question = selectedQuestions[questionIndex];
 
           roundRows.push({

@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../../lib/supabaseAdmin";
 
-const ANSWER_DURATION = 60_000;
+const ANSWER_DURATION = 120_000;
 const PRESENTATION_DURATION = 7000;
 const REVEAL_DURATION = 8000;
 const PLAYER_ACTIVE_WINDOW = 45_000;

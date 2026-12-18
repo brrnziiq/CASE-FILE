@@ -67,50 +67,63 @@ export async function GET() {
       );
     }
 
-    const ownRound = (rounds ?? []).find(
+    const ownRounds = (rounds ?? []).filter(
       (round) =>
         round.player_a_id === player.id ||
         round.player_b_id === player.id
     );
 
-    if (!ownRound) {
+    if (ownRounds.length === 0) {
       return NextResponse.json({
         assigned: false,
         waiting: true,
         roundNumber: session.current_round,
         totalRounds: session.total_rounds,
+        rounds: [],
         message: "В этом цикле ты не участвуешь в паре.",
       });
     }
 
-    const { data: ownAnswer, error: answerError } =
+    const ownRoundIds = ownRounds.map((round) => round.id);
+    const { data: ownAnswers, error: answerError } =
       await supabaseAdmin
         .from("quiplash_answers")
-        .select("id")
-        .eq("round_id", ownRound.id)
-        .eq("player_id", player.id)
-        .maybeSingle();
+        .select("id, round_id")
+        .in("round_id", ownRoundIds)
+        .eq("player_id", player.id);
 
     if (answerError) {
-      console.error("Quiplash own answer lookup error:", answerError);
+      console.error("Quiplash own answers lookup error:", answerError);
 
       return NextResponse.json(
-        { error: "Не удалось проверить ответ." },
+        { error: "Не удалось проверить ответы." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({
-      assigned: true,
-      waiting: false,
+    const answeredRoundIds = new Set(
+      (ownAnswers ?? []).map((answer) => answer.round_id)
+    );
+
+    const assignments = ownRounds.map((ownRound) => ({
       roundId: ownRound.id,
       roundNumber: ownRound.round_number,
       pairNumber: ownRound.pair_number,
       totalRounds: session.total_rounds,
       question: ownRound.question,
       status: ownRound.status,
-      hasSubmitted: Boolean(ownAnswer),
+      hasSubmitted: answeredRoundIds.has(ownRound.id),
+    }));
+
+    // Сохраняем прежние поля ответа для совместимости с другими частями интерфейса.
+    return NextResponse.json({
+      assigned: true,
+      waiting: false,
+      ...assignments[0],
+      rounds: assignments,
+      multipleAssignments: assignments.length > 1,
     });
+
   } catch (error) {
     console.error("Quiplash current round error:", error);
 

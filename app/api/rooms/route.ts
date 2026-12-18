@@ -42,7 +42,7 @@ export async function POST(request: Request) {
         .insert({
           room_code: roomCode,
           status: "waiting",
-          max_players: 12,
+          max_players: 13,
         })
         .select("id, room_code, status, max_players")
         .single();
